@@ -51,11 +51,96 @@ struct vm {
 };
 
 struct threadData{
+	int id;
 	int pageArg;
 	int memArg;
 	int memSize;
 	char* guestName;
 };
+
+struct fd_node {
+    char* name;               // ime fajla
+    int fd;                   // file descriptor
+    char mode;                // prava pristupa: 'r', 'w', 'a'
+    struct fd_node* next;     
+    struct fd_node* prev;     
+};
+
+
+// Lista
+struct fd_list {
+    struct fd_node* head;
+    struct fd_node* tail;
+};
+
+// Inicijalizacija liste
+static void init_fd_list(struct fd_list* list) {
+    list->head = NULL;
+    list->tail = NULL;
+}
+
+// Dodavanje novog fajla u listu (na kraj)
+static void add_fd(struct fd_list* list, const char* name, int fd, char mode) {
+    struct fd_node* node = (struct fd_node*)malloc(sizeof(struct fd_node));
+    if (!node) return;
+
+    size_t len = strlen(name);
+    node->name = (char*)malloc(len + 1);
+    if (!node->name) {
+        free(node);
+        return;
+    }
+    memcpy(node->name, name, len + 1);
+
+    node->fd = fd;
+    node->mode = mode;     // postavljanje prava
+    node->next = NULL;
+    node->prev = list->tail;
+
+    if (list->tail) {
+        list->tail->next = node;
+    } else {
+        list->head = node;
+    }
+    list->tail = node;
+}
+
+
+// Pretraga po imenu fajla
+static struct fd_node* find_fd(struct fd_list* list, const char* name) {
+    struct fd_node* current = list->head;
+    while (current) {
+        if (strcmp(current->name, name) == 0)
+            return current;
+        current = current->next;
+    }
+    return NULL;
+}
+
+// Brisanje čvora
+static void remove_fd(struct fd_list* list, struct fd_node* node) {
+    if (!node) return;
+    if (node->prev) node->prev->next = node->next;
+    else list->head = node->next;
+
+    if (node->next) node->next->prev = node->prev;
+    else list->tail = node->prev;
+
+    free(node->name);
+    free(node);
+}
+
+// Oslobađanje cele liste
+static void free_fd_list(struct fd_list* list) {
+    struct fd_node* current = list->head;
+    while (current) {
+        struct fd_node* next = current->next;
+        free(current->name);
+        free(current);
+        current = next;
+    }
+    list->head = list->tail = NULL;
+}
 
 int vm_init(struct vm *v, size_t mem_size)
 {
@@ -285,6 +370,8 @@ int load_guest_image(struct vm *v, const char *image_path, uint64_t load_addr) {
 }
 
 int threadWrapper(void* args){
+	struct fd_list descriptorsList;
+	init_fd_list(&descriptorsList);
 	struct vm v;
 	struct kvm_sregs sregs;
 	struct kvm_regs regs;
@@ -372,13 +459,19 @@ int threadWrapper(void* args){
 							filenameLen = data;
 						else{
 							filename[filenameIter++] = (char) data;
-							if(filenameIter == filenameLen)
+							if(filenameIter == filenameLen + 1)
 							{
-								filename[filenameIter] = '\0';
+								char mod = filename[filenameIter-1];
+								filename[filenameIter-1] = '\0';
+								
 								printf("Primio naziv fajla:%s\n ",filename);
+								printf("rezim %c\n", mod);
 								if(operation == 1)
 								{
-									FILE *f = fopen("tocak.txt", "a+"); // kreira ili prepisuje fajl
+									char mode[2];
+									mode[0] = mod;
+									mode[1] = '\0';
+									FILE *f = fopen(filename, mode); // kreira ili prepisuje fajl
 									if (!f) perror("fopen failed");
 								}
 							}
@@ -483,6 +576,7 @@ int main(int argc, char *argv[])
 	pthread_t* threads = (pthread_t*) malloc(guestCount * sizeof(pthread_t));
 	for(int i = 0; i<guestCount; i++){
 		struct threadData *td =  malloc(sizeof(struct threadData));
+		td->id = i;
 		td->pageArg = pageArg;
 		td->memArg = memArg;
 		td->memSize = MEM_SIZE;
