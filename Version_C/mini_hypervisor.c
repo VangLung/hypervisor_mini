@@ -58,89 +58,97 @@ struct threadData{
 	char* guestName;
 };
 
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
+
 struct fd_node {
-    char* name;               // ime fajla
-    int fd;                   // file descriptor
-    char mode;                // prava pristupa: 'r', 'w', 'a'
-    struct fd_node* next;     
-    struct fd_node* prev;     
+    char *name;
+    int fd;
+    char mode;
+    int guest_fd;
+    struct fd_node *next;
+    struct fd_node *prev;
 };
 
-
-// Lista
 struct fd_list {
-    struct fd_node* head;
-    struct fd_node* tail;
+    struct fd_node *head;
+    struct fd_node *tail;
 };
 
-// Inicijalizacija liste
-static void init_fd_list(struct fd_list* list) {
+static void init_fd_list(struct fd_list *list) {
+    if (!list) return;
     list->head = NULL;
     list->tail = NULL;
 }
 
-// Dodavanje novog fajla u listu (na kraj)
-static void add_fd(struct fd_list* list, const char* name, int fd, char mode) {
-    struct fd_node* node = (struct fd_node*)malloc(sizeof(struct fd_node));
+static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd, char mode) {
+    if (!list || !name) return;
+
+    struct fd_node *node = malloc(sizeof(struct fd_node));
     if (!node) return;
 
-    size_t len = strlen(name);
-    node->name = (char*)malloc(len + 1);
+    node->name = malloc(strlen(name) + 1);
     if (!node->name) {
         free(node);
         return;
     }
-    memcpy(node->name, name, len + 1);
+    strcpy(node->name, name);
 
     node->fd = fd;
-    node->mode = mode;     // postavljanje prava
+    node->mode = mode;
+    node->guest_fd = guest_fd;
     node->next = NULL;
     node->prev = list->tail;
 
-    if (list->tail) {
+    if (list->tail)
         list->tail->next = node;
-    } else {
+    else
         list->head = node;
-    }
+
     list->tail = node;
 }
 
-
-// Pretraga po imenu fajla
-static struct fd_node* find_fd(struct fd_list* list, const char* name) {
-    struct fd_node* current = list->head;
-    while (current) {
-        if (strcmp(current->name, name) == 0)
-            return current;
-        current = current->next;
+static struct fd_node* find_fd(struct fd_list *list, const char *name) {
+    if (!list || !name) return NULL;
+    struct fd_node *cur = list->head;
+    while (cur) {
+        if (strcmp(cur->name, name) == 0)
+            return cur;
+        cur = cur->next;
     }
     return NULL;
 }
 
-// Brisanje čvora
-static void remove_fd(struct fd_list* list, struct fd_node* node) {
-    if (!node) return;
-    if (node->prev) node->prev->next = node->next;
-    else list->head = node->next;
+static void remove_fd(struct fd_list *list, struct fd_node *node) {
+    if (!list || !node) return;
 
-    if (node->next) node->next->prev = node->prev;
-    else list->tail = node->prev;
+    if (node->prev)
+        node->prev->next = node->next;
+    else
+        list->head = node->next;
+
+    if (node->next)
+        node->next->prev = node->prev;
+    else
+        list->tail = node->prev;
 
     free(node->name);
     free(node);
 }
 
-// Oslobađanje cele liste
-static void free_fd_list(struct fd_list* list) {
-    struct fd_node* current = list->head;
-    while (current) {
-        struct fd_node* next = current->next;
-        free(current->name);
-        free(current);
-        current = next;
+static void free_fd_list(struct fd_list *list) {
+    if (!list) return;
+    struct fd_node *cur = list->head;
+    while (cur) {
+        struct fd_node *next = cur->next;
+        free(cur->name);
+        free(cur);
+        cur = next;
     }
     list->head = list->tail = NULL;
 }
+
 
 int vm_init(struct vm *v, size_t mem_size)
 {
@@ -378,11 +386,13 @@ int threadWrapper(void* args){
 	int stop = 0;
 	int ret = 0;
 	FILE* img;
-	char filename[255];
-	int receivingName = 0;
-	int filenameIter = 0;
-	int filenameLen = -1;
+	char inputBuffer[255];
+	int receiving = 0;
+	int bufferIter = 0;
+	int bufferLen = -1;
 	int operation = 0;
+	int file_data;
+	int guestFD = 1;
 	//operation = 1 -> fopen()
 
 	struct threadData *data = (struct threadData*)args;
@@ -394,6 +404,7 @@ int threadWrapper(void* args){
 	int pageArg = data->pageArg;
 	int memArg = data->memArg;
 	char* guestImage = data->guestName;
+	int threadId = data->id;
 
 	if (vm_init(&v, MEM_SIZE)) {
 		printf("Failed to init the VM\n");
@@ -454,32 +465,45 @@ int threadWrapper(void* args){
 					char *p = (char *)v.run;
 					uint8_t data = *(p + v.run->io.data_offset);
 
-					if(receivingName == 1){
-						if(filenameLen == -1)
-							filenameLen = data;
+					if(receiving == 1){
+						if(bufferLen == -1)
+						{
+							memset(inputBuffer, 0, strlen(inputBuffer));
+							bufferLen = data;
+							if(operation == 1)
+								bufferLen++;   //we need one more character for mode
+						}
+							
 						else{
-							filename[filenameIter++] = (char) data;
-							if(filenameIter == filenameLen + 1)
-							{
-								char mod = filename[filenameIter-1];
-								filename[filenameIter-1] = '\0';
-								
-								printf("Primio naziv fajla:%s\n ",filename);
-								printf("rezim %c\n", mod);
+							inputBuffer[bufferIter++] = (char) data;
+							if(bufferIter == bufferLen)
+							{							
+								printf("Received data:%s\n ",inputBuffer);
 								if(operation == 1)
 								{
+									char mod = inputBuffer[bufferIter-1];
+									inputBuffer[bufferIter-1] = '\0';
 									char mode[2];
 									mode[0] = mod;
 									mode[1] = '\0';
-									FILE *f = fopen(filename, mode); // kreira ili prepisuje fajl
+									char uniqueName[256]; // dovoljno veliko za threadID + ime fajla
+    								snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, inputBuffer);
+									FILE *f = fopen(uniqueName, mode); // kreira ili prepisuje fajl
 									if (!f) perror("fopen failed");
+									else{
+										add_fd(&descriptorsList,uniqueName,f,guestFD++,mod);
+										printf("uspesno dodat%d\n",guestFD-1);
+									}
+									operation = 0;
+									receiving = 0;
+									bufferLen = -1;
 								}
 							}
 						}
 					}
 
-					else if (data == 0xFF) {  //receiving command
-						receivingName = 1;
+					else if (data == 0xFF) {  //receiving name command
+						receiving = 1;
 						operation = 1;
 						printf("Host zeli da otvori fajl!\n");
 						
