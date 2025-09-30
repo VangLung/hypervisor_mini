@@ -389,7 +389,7 @@ int threadWrapper(void* args){
 	char inputBuffer[255];
 	int receiving = 0;
 	int bufferIter = 0;
-	int bufferLen = -1;
+	int bufferLen = 0;
 	int operation = 0;
 	int file_data;
 	int guestFD = 1;
@@ -466,7 +466,7 @@ int threadWrapper(void* args){
 					uint8_t data = *(p + v.run->io.data_offset);
 
 					if(receiving == 1){
-						if(bufferLen == -1)
+						if(bufferLen == 0)
 						{
 							memset(inputBuffer, 0, strlen(inputBuffer));
 							bufferLen = data;
@@ -496,7 +496,10 @@ int threadWrapper(void* args){
 									}
 									operation = 0;
 									receiving = 0;
-									bufferLen = -1;
+									bufferLen = 0;
+									receiving = 0;
+									bufferIter = 0;
+									inputBuffer[0] = '\0';
 								}
 							}
 						}
