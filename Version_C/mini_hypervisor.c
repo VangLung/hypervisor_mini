@@ -558,6 +558,8 @@ int main(int argc, char *argv[])
 	int guestCount = 0;
 	int guestStart = 0;
 	int fileStart = 0;
+	char sharedFiles[8][256];
+	int sharedFilesCount = 0;
     
 	if (strcmp(argv[1], "--memory") == 0 || strcmp(argv[1], "-m") == 0 && memorySet == 0)
 	{
@@ -599,6 +601,17 @@ int main(int argc, char *argv[])
 		guestCount++;
 		printf("Guest: %s\n", guestImages[guestCount-1]);
 	}
+
+	if(fileStart > 0)
+	{
+		for (int i = fileStart + 1; i<argc; i++){
+		strncpy(sharedFiles[sharedFilesCount], argv[i], 255);
+		sharedFiles[sharedFilesCount][255] = '\0';
+		sharedFilesCount++;
+		printf("File: %s\n", sharedFiles[sharedFilesCount-1]);
+		}
+	}
+	
 	
 	pthread_t* threads = (pthread_t*) malloc(guestCount * sizeof(pthread_t));
 	for(int i = 0; i<guestCount; i++){
