@@ -393,6 +393,10 @@ int is_shared_file(const char *inputBuffer) {
     return 0; // nije pronađen
 }
 
+static void outb(uint16_t port, uint8_t value) {
+    asm volatile("outb %0,%1" : : "a"(value), "Nd"(port) : "memory");
+}
+
 int threadWrapper(void* args){
 	struct fd_list descriptorsList;
 	init_fd_list(&descriptorsList);
@@ -421,6 +425,7 @@ int threadWrapper(void* args){
 	int memArg = data->memArg;
 	char* guestImage = data->guestName;
 	int threadId = data->id;
+	char sendData = '0';
 
 	if (vm_init(&v, MEM_SIZE)) {
 		printf("Failed to init the VM\n");
@@ -476,6 +481,14 @@ int threadWrapper(void* args){
 						printf("gost zeli da otvori fajl\n");
 					}
 				}
+
+				if (v.run->io.direction == KVM_EXIT_IO_IN && v.run->io.port == 0x278) {
+					char *p = (char *)v.run;
+					uint8_t value = sendData;                  // fiksna vrednost koju šalješ guestu
+					*(uint8_t *)(p + v.run->io.data_offset) = value;
+					printf("Gost trazi podatak -> poslat 0x%X\n", value);
+				}
+				
 				///primio nesto za fajl wuu
 				if (v.run->io.direction == KVM_EXIT_IO_OUT && v.run->io.port == 0x278) {
 					char *p = (char *)v.run;
@@ -514,6 +527,7 @@ int threadWrapper(void* args){
 										else{
 											add_fd(&descriptorsList,uniqueName,f,guestFD++,mod,0);
 											printf("uspesno dodat%d\n",guestFD-1);
+											
 										}
 									}
 									else{
