@@ -1,4 +1,5 @@
 pwd
+rm -f *.txt
 cd ..
 cd Guest
 make clean

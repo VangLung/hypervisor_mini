@@ -40,6 +40,9 @@
 #define EFER_LME (1u << 8)
 #define EFER_LMA (1u << 10)
 
+char sharedFiles[8][256];
+int sharedFilesCount = 0;
+
 struct vm {
 	int kvm_fd;
 	int vm_fd;
@@ -69,6 +72,7 @@ struct fd_node {
     int guest_fd;
     struct fd_node *next;
     struct fd_node *prev;
+	int shared;
 };
 
 struct fd_list {
@@ -82,7 +86,7 @@ static void init_fd_list(struct fd_list *list) {
     list->tail = NULL;
 }
 
-static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd, char mode) {
+static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd, char mode, int shared) {
     if (!list || !name) return;
 
     struct fd_node *node = malloc(sizeof(struct fd_node));
@@ -100,6 +104,7 @@ static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd,
     node->guest_fd = guest_fd;
     node->next = NULL;
     node->prev = list->tail;
+	node->shared = shared;
 
     if (list->tail)
         list->tail->next = node;
@@ -377,6 +382,17 @@ int load_guest_image(struct vm *v, const char *image_path, uint64_t load_addr) {
 	return 0;
 }
 
+int is_shared_file(const char *inputBuffer) {
+	
+    for (int i = 0; i < sharedFilesCount; i++) {
+		printf("%s\n", sharedFiles[i]);
+        if (strcmp(sharedFiles[i], inputBuffer) == 0) {
+            return 1; // našli smo fajl u listi
+        }
+    }
+    return 0; // nije pronađen
+}
+
 int threadWrapper(void* args){
 	struct fd_list descriptorsList;
 	init_fd_list(&descriptorsList);
@@ -486,14 +502,31 @@ int threadWrapper(void* args){
 									char mode[2];
 									mode[0] = mod;
 									mode[1] = '\0';
-									char uniqueName[256]; // dovoljno veliko za threadID + ime fajla
-    								snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, inputBuffer);
-									FILE *f = fopen(uniqueName, mode); // kreira ili prepisuje fajl
-									if (!f) perror("fopen failed");
-									else{
-										add_fd(&descriptorsList,uniqueName,f,guestFD++,mod);
-										printf("uspesno dodat%d\n",guestFD-1);
+									FILE* f;
+									if(is_shared_file(inputBuffer) != 1)
+									{
+										char uniqueName[256]; // dovoljno veliko za threadID + ime fajla
+    									snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, inputBuffer);
+										f = fopen(uniqueName, mode); // kreira ili prepisuje fajl
+										printf("lokalni fajl\n");
+
+										if (!f) perror("fopen failed");
+										else{
+											add_fd(&descriptorsList,uniqueName,f,guestFD++,mod,0);
+											printf("uspesno dodat%d\n",guestFD-1);
+										}
 									}
+									else{
+										f = fopen(inputBuffer, mode);
+										printf("deljeni fajl\n");
+
+										if (!f) perror("fopen failed");
+										else{
+										add_fd(&descriptorsList,inputBuffer,f,guestFD++,mod,1);
+										printf("uspesno dodat%d\n",guestFD-1);
+										}
+									}
+									
 									operation = 0;
 									receiving = 0;
 									bufferLen = 0;
@@ -558,8 +591,6 @@ int main(int argc, char *argv[])
 	int guestCount = 0;
 	int guestStart = 0;
 	int fileStart = 0;
-	char sharedFiles[8][256];
-	int sharedFilesCount = 0;
     
 	if (strcmp(argv[1], "--memory") == 0 || strcmp(argv[1], "-m") == 0 && memorySet == 0)
 	{
