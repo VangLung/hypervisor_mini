@@ -3,7 +3,7 @@ LD = ld
 CFLAGS = -m64 -ffreestanding -fno-pic
 LDFLAGS = -T guest.ld
 
-GUESTS = guest guest2 guest3 guest4
+GUESTS = guest guest2 guest3 guest4 guest5 guest6
 OBJS = $(GUESTS:=.o)
 IMGS = $(GUESTS:=.img)
 

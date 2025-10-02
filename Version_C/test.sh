@@ -1,5 +1,6 @@
 pwd
-#rm -f *.txt
+rm -f *.txt
+echo "majmun voli bananu" >> majmun.txt
 cd ..
 cd Guest
 make clean

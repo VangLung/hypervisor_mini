@@ -71,8 +71,11 @@ void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
 	int fd = host_fopen("proba.txt", 'a');
-    for(int i = 0; i<20; i++){
+    for(int i = 0; i<10; i++){
         host_fwrite("b", fd);
+        for(int i = 0; i<10000000; i++){
+            i = i;
+        }
     }
 
 

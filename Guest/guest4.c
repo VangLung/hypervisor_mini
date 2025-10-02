@@ -73,8 +73,13 @@ __attribute__((section(".start")))
 _start(void) {
 	int fd = host_fopen("proba.txt", 'r');
     char c = 'a';
-    while(c!='\n'){
+    for(int i = 0; i<10; i++)
+    {
         c = host_freadc(fd);
+        for(int i = 0; i<10000000; i++){
+            i = i;
+        }
     }
+        
 
 }
