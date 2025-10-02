@@ -98,7 +98,6 @@ static void add_fd(struct fd_list *list, const char *name, FILE *kvmFd, int gues
 
     node->name = malloc(strlen(name) + 1);
     if (!node->name) {
-        free(node);
         return;
     }
     strcpy(node->name, name);
@@ -161,8 +160,6 @@ static void delete_fd_by_guestFd(struct fd_list *list, int guestFd) {
     if (cur->kvmFd)
         fclose(cur->kvmFd);
 
-    free(cur->name);
-    free(cur);
 }
 
 /// Oslobađa celu listu
@@ -173,8 +170,6 @@ static void free_fd_list(struct fd_list *list) {
         struct fd_node *next = cur->next;
         if (cur->kvmFd)
             fclose(cur->kvmFd);
-        free(cur->name);
-        free(cur);
         cur = next;
     }
     list->head = list->tail = NULL;
@@ -453,6 +448,7 @@ int threadWrapper(void* args){
 	char* guestImage = data->guestName;
 	int threadId = data->id;
 	uint8_t sendData = 0;
+	int closingDescriptor = 0;
 
 	if (vm_init(&v, MEM_SIZE)) {
 		printf("Failed to init the VM\n");
@@ -484,6 +480,8 @@ int threadWrapper(void* args){
 	regs.rip = 0; 
 	regs.rsp = (memArg << 20); 
 
+
+
 	if (ioctl(v.vcpu_fd, KVM_SET_REGS, &regs) < 0) {
 		perror("KVM_SET_REGS");
 		return 1;
@@ -499,6 +497,7 @@ int threadWrapper(void* args){
 
 		switch (v.run->exit_reason) {
 			case KVM_EXIT_IO:
+				
 				if (v.run->io.direction == KVM_EXIT_IO_OUT && v.run->io.port == 0xE9) {
 					char *p = (char *)v.run;
 					printf("%c", *(p + v.run->io.data_offset));
@@ -520,6 +519,20 @@ int threadWrapper(void* args){
 				if (v.run->io.direction == KVM_EXIT_IO_OUT && v.run->io.port == 0x278) {
 					char *p = (char *)v.run;
 					uint8_t data = *(p + v.run->io.data_offset);
+
+					if(closingDescriptor == 1){
+						struct fd_node *node = find_fd_by_guestFd(&descriptorsList, data);
+						if (!node) {
+							printf("Greska: ne postoji fd %d u listi!\n", data);
+							sendData = 1;
+							closingDescriptor = 0;
+							continue;
+						}
+						delete_fd_by_guestFd(&descriptorsList, data);
+						printf("zatvoren\n");
+						closingDescriptor = 0;
+
+					}
 
 					if(receiving == 1){
 						if(bufferLen == 0)
@@ -638,7 +651,7 @@ int threadWrapper(void* args){
 									bufferIter = 0;
 									sendData = 0;
 
-									printf("Upis zavrsen za fd=%d ✅\n", fd);
+									printf("Upis zavrsen za fd=%d \n", fd);
 
 									operation = 0;
 									receiving = 0;
@@ -656,14 +669,18 @@ int threadWrapper(void* args){
 					else if (data == 0xFF) {  //receiving name command
 						receiving = 1;
 						operation = 1;
-						printf("Host zeli da otvori fajl!\n");
+						printf("gost zeli da otvori fajl!\n");
 						
 					}
 					else if (data == 0xFE){ //writing to file
 						receiving = 1;
 						operation = 2;
-						printf("Host zeli da upise u fajl \n");
+						printf("gost zeli da upise u fajl \n");
 					} 
+					else if (data == 0xFC){  //fclose
+						closingDescriptor = 1;
+						printf("gost zeli da zatvori fajl\n");
+					}
 					else {
 						printf("Nepoznata komanda: 0x%X\n", data);
 					}
