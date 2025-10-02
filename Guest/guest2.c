@@ -82,7 +82,6 @@ _start(void) {
     for(int i = 0; i<5; i++)
     {
         char c = host_freadc(fd);
-        outb(0xE9,c);
     }
         
     host_fclose(fd);

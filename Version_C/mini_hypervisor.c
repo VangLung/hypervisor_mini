@@ -505,14 +505,16 @@ int threadWrapper(void* args){
 
 					char data = p + v.run->io.data_offset;
 					if(data == 0xff){
+						printf("THREAD %d: ", threadId);
 						printf("gost zeli da otvori fajl\n");
 					}
 				}
 
 				if (v.run->io.direction == KVM_EXIT_IO_IN && v.run->io.port == 0x278) {
 					char *p = (char *)v.run;
-					uint8_t value = sendData;                  // fiksna vrednost koju šalješ guestu
+					uint8_t value = sendData;                 
 					*(uint8_t *)(p + v.run->io.data_offset) = value;
+					printf("THREAD %d: ", threadId);
 					printf("Gost trazi podatak -> poslat 0x%X\n", value);
 				}
 				
@@ -524,12 +526,14 @@ int threadWrapper(void* args){
 					if(closingDescriptor == 1){
 						struct fd_node *node = find_fd_by_guestFd(&descriptorsList, data);
 						if (!node) {
+							printf("THREAD %d: ", threadId);
 							printf("Greska: ne postoji fd %d u listi!\n", data);
 							sendData = 1;
 							closingDescriptor = 0;
 							continue;
 						}
 						delete_fd_by_guestFd(&descriptorsList, data);
+						printf("THREAD %d: ", threadId);
 						printf("zatvoren\n");
 						closingDescriptor = 0;
 
@@ -538,14 +542,15 @@ int threadWrapper(void* args){
 					if(reading == 1){
 						struct fd_node *node = find_fd_by_guestFd(&descriptorsList, data);
 						if (!node) {
+							printf("THREAD %d: ", threadId);
 							printf("Greska: ne postoji fd %d u listi!\n", data);
 							sendData = 1;
-							closingDescriptor = 0;
+							reading = 0;
 							continue;
 						}
 						char c = fgetc(node->kvmFd);
 						sendData = c;
-						printf("procitan karakter %c \n", c);
+						printf("THREAD %d: procitan karakter %c \n", threadId, c);
 						
 						reading = 0;
 					}
@@ -562,7 +567,8 @@ int threadWrapper(void* args){
 						else{
 							inputBuffer[bufferIter++] = (char) data;
 							if(bufferIter == bufferLen)
-							{							
+							{					
+								printf("THREAD %d: ", threadId);		
 								printf("Received data:%s\n ",inputBuffer);
 								if(operation == 1)
 								{
@@ -576,12 +582,14 @@ int threadWrapper(void* args){
 									{
 										char uniqueName[256]; 
     									snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, inputBuffer);
-										f = fopen(uniqueName, mode); 
+										f = fopen(uniqueName, mode);
+										printf("THREAD %d: ", threadId); 
 										printf("lokalni fajl\n");
 
 										if (!f) perror("fopen failed");
 										else{
 											add_fd(&descriptorsList,uniqueName,f,guestFD++,mod,0);
+											printf("THREAD %d: ", threadId);
 											printf("uspesno dodat%d\n",guestFD-1);
 											sendData = guestFD - 1;
 											
@@ -589,11 +597,13 @@ int threadWrapper(void* args){
 									}
 									else{
 										f = fopen(inputBuffer, mode);
+										printf("THREAD %d: ", threadId);
 										printf("deljeni fajl\n");
 
 										if (!f) perror("fopen failed");
 										else{
 										add_fd(&descriptorsList,inputBuffer,f,guestFD++,mod,1);
+										printf("THREAD %d: ", threadId);
 										printf("uspesno dodat%d\n",guestFD-1);
 										sendData = guestFD - 1;
 										}
@@ -612,6 +622,7 @@ int threadWrapper(void* args){
 
 									struct fd_node *node = find_fd_by_guestFd(&descriptorsList, fd);
 									if (!node) {
+										printf("THREAD %d: ", threadId);
 										printf("Greska: ne postoji fd %d u listi!\n", fd);
 										sendData = 1;
 										continue;
@@ -620,6 +631,7 @@ int threadWrapper(void* args){
 									FILE *f = NULL;
 
 									if (node->mode == 'r') {
+										printf("THREAD %d: ", threadId);
 										printf("Korisnik je pokusao da pise, ali je fajl otvoren u read modu!\n");
 										sendData = 1;
 										continue;
@@ -627,6 +639,7 @@ int threadWrapper(void* args){
 
 									// Ako je deljeni fajl
 									if (node->shared == 1) {
+										printf("THREAD %d: ", threadId);
 										printf("Detektovan deljeni fajl: %s\n", node->name);
 
 										char uniqueName[256];
@@ -644,6 +657,7 @@ int threadWrapper(void* args){
 
 										// dodamo lokalnu kopiju
 										add_fd(&descriptorsList, uniqueName, f, fd, 'w', 0);
+										printf("THREAD %d: ", threadId);
 										printf("Uspesno dodata lokalna kopija za fd %d -> %s\n", fd, uniqueName);
 									} 
 									else {
@@ -651,6 +665,7 @@ int threadWrapper(void* args){
 									}
 
 									if (!f) {
+										printf("THREAD %d: ", threadId);
 										printf("Greska: FILE* je NULL za fd=%d\n", fd);
 										sendData = 1;
 										continue;
@@ -666,7 +681,7 @@ int threadWrapper(void* args){
 									memset(inputBuffer, 0, sizeof(inputBuffer));
 									bufferIter = 0;
 									sendData = 0;
-
+									printf("THREAD %d: ", threadId);	
 									printf("Upis zavrsen za fd=%d \n", fd);
 
 									operation = 0;
@@ -685,23 +700,28 @@ int threadWrapper(void* args){
 					else if (data == 0xFF) {  //receiving name command
 						receiving = 1;
 						operation = 1;
+						printf("THREAD %d: ", threadId);
 						printf("gost zeli da otvori fajl!\n");
 						
 					}
 					else if (data == 0xFE){ //writing to file
 						receiving = 1;
 						operation = 2;
+						printf("THREAD %d: ", threadId);
 						printf("gost zeli da upise u fajl \n");
 					} 
 					else if (data == 0xFD){  //reading a character from file
 						reading = 1;
+						printf("THREAD %d: ", threadId);
 						printf("Gost zeli da cita\n");
 					}
 					else if (data == 0xFC){  //fclose
 						closingDescriptor = 1;
+						printf("THREAD %d: ", threadId);
 						printf("gost zeli da zatvori fajl\n");
 					}
 					else {
+						printf("THREAD %d: ", threadId);
 						printf("Nepoznata komanda: 0x%X\n", data);
 					}
 				}
