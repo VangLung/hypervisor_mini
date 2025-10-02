@@ -53,11 +53,17 @@ static void host_fwrite(const char* text, int fd) {
     return status;
 }
 
-static void host_fread(int fd, char* buffer, int len) {
-    outb(FILE_PORT, 0xFD); 
-    outb(FILE_PORT, 2);
-    outb(FILE_PORT, fd);
-    outb(FILE_PORT, (uint8_t)len);
+static char host_freadc(int fd) {
+    outb(FILE_PORT, 0xFD); //komanda
+    outb(FILE_PORT, fd);    //fajl deskriptor
+    
+    uint8_t ret;
+    asm volatile ("inb %1, %0"
+            : "=a"(ret)
+            : "Nd"(0x0278)
+            : "memory");
+    
+    return (char) ret;
 
     
 }
@@ -70,12 +76,16 @@ static void host_fclose(int fd){
 void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
-	int fd2 = host_fopen("majmun.txt", 'w');
-    int fd = host_fopen("tocak.txt", 'w');
-    host_fwrite("upis u pernicu", fd);
-    host_fwrite("upis u pernicu", fd2);
+	int fd = host_fopen("majmun.txt", 'r');
+    int fd2 = host_fopen("proba.txt", 'a');
+    host_fwrite("idemo pernica", fd2);
+    for(int i = 0; i<5; i++)
+    {
+        char c = host_freadc(fd);
+        outb(0xE9,c);
+    }
+        
     host_fclose(fd);
-    host_fclose(fd2);
     for (;;) {
         asm volatile("hlt");
     }

@@ -435,6 +435,7 @@ int threadWrapper(void* args){
 	int operation = 0;
 	int file_data;
 	int guestFD = 1;
+	int reading = 0;
 	//operation = 1 -> fopen()
 
 	struct threadData *data = (struct threadData*)args;
@@ -532,6 +533,21 @@ int threadWrapper(void* args){
 						printf("zatvoren\n");
 						closingDescriptor = 0;
 
+					}
+
+					if(reading == 1){
+						struct fd_node *node = find_fd_by_guestFd(&descriptorsList, data);
+						if (!node) {
+							printf("Greska: ne postoji fd %d u listi!\n", data);
+							sendData = 1;
+							closingDescriptor = 0;
+							continue;
+						}
+						char c = fgetc(node->kvmFd);
+						sendData = c;
+						printf("procitan karakter %c \n", c);
+						
+						reading = 0;
 					}
 
 					if(receiving == 1){
@@ -677,6 +693,10 @@ int threadWrapper(void* args){
 						operation = 2;
 						printf("gost zeli da upise u fajl \n");
 					} 
+					else if (data == 0xFD){  //reading a character from file
+						reading = 1;
+						printf("Gost zeli da cita\n");
+					}
 					else if (data == 0xFC){  //fclose
 						closingDescriptor = 1;
 						printf("gost zeli da zatvori fajl\n");

@@ -73,7 +73,7 @@ static void host_fread(int fd, char* buffer, int len) {
 void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
-	int fd2 = host_fopen("proba.txt", 'r');
+	int fd2 = host_fopen("proba.txt", 'w');
     int fd = host_fopen("fajl.txt", 'w');
 	
     host_fwrite("upis u probu", fd2);
