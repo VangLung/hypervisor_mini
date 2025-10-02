@@ -22,6 +22,7 @@
 #include <linux/kvm.h>
 #include <string.h>
 #include <pthread.h>
+#include <semaphore.h>
 
 
 #define GUEST_START_ADDR 0x0 // Početna adresa za učitavanje gosta
@@ -42,6 +43,7 @@
 
 char sharedFiles[8][256];
 int sharedFilesCount = 0;
+sem_t mutex;
 
 struct vm {
 	int kvm_fd;
@@ -61,18 +63,18 @@ struct threadData{
 	char* guestName;
 };
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <stdio.h>
 
 struct fd_node {
-    char *name;
-    int fd;
-    char mode;
-    int guest_fd;
-    struct fd_node *next;
-    struct fd_node *prev;
-	int shared;
+    char *name;               // ime fajla
+    FILE *kvmFd;              // pokazivač na fajl (na hostu)
+    int guestFd;              // guest vidi ovaj FD
+    char mode;                // mod otvaranja (r/w/a)
+    int shared;               // indikator da li je fajl deljen
+    struct fd_node *next;     // sledeći u listi
+    struct fd_node *prev;     // prethodni u listi
 };
 
 struct fd_list {
@@ -80,14 +82,16 @@ struct fd_list {
     struct fd_node *tail;
 };
 
+/// Inicijalizacija liste
 static void init_fd_list(struct fd_list *list) {
     if (!list) return;
     list->head = NULL;
     list->tail = NULL;
 }
 
-static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd, char mode, int shared) {
-    if (!list || !name) return;
+/// Dodavanje novog čvora u listu
+static void add_fd(struct fd_list *list, const char *name, FILE *kvmFd, int guestFd, char mode, int shared) {
+    if (!list || !name || !kvmFd) return;
 
     struct fd_node *node = malloc(sizeof(struct fd_node));
     if (!node) return;
@@ -99,12 +103,12 @@ static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd,
     }
     strcpy(node->name, name);
 
-    node->fd = fd;
+    node->kvmFd = kvmFd;
+    node->guestFd = guestFd;
     node->mode = mode;
-    node->guest_fd = guest_fd;
+    node->shared = shared;
     node->next = NULL;
     node->prev = list->tail;
-	node->shared = shared;
 
     if (list->tail)
         list->tail->next = node;
@@ -114,7 +118,8 @@ static void add_fd(struct fd_list *list, const char *name, int fd, int guest_fd,
     list->tail = node;
 }
 
-static struct fd_node* find_fd(struct fd_list *list, const char *name) {
+/// Pronalazi node po imenu fajla
+static struct fd_node* find_fd_by_name(struct fd_list *list, const char *name) {
     if (!list || !name) return NULL;
     struct fd_node *cur = list->head;
     while (cur) {
@@ -125,34 +130,56 @@ static struct fd_node* find_fd(struct fd_list *list, const char *name) {
     return NULL;
 }
 
-static void remove_fd(struct fd_list *list, struct fd_node *node) {
-    if (!list || !node) return;
-
-    if (node->prev)
-        node->prev->next = node->next;
-    else
-        list->head = node->next;
-
-    if (node->next)
-        node->next->prev = node->prev;
-    else
-        list->tail = node->prev;
-
-    free(node->name);
-    free(node);
+/// Pronalazi node po guestFd
+static struct fd_node* find_fd_by_guestFd(struct fd_list *list, int guestFd) {
+    if (!list) return NULL;
+    struct fd_node *cur = list->head;
+    while (cur) {
+        if (cur->guestFd == guestFd)
+            return cur;
+        cur = cur->next;
+    }
+    return NULL;
 }
 
+/// Uklanja node iz liste po guestFd
+static void delete_fd_by_guestFd(struct fd_list *list, int guestFd) {
+    if (!list) return;
+    struct fd_node *cur = find_fd_by_guestFd(list, guestFd);
+    if (!cur) return;
+
+    if (cur->prev)
+        cur->prev->next = cur->next;
+    else
+        list->head = cur->next;
+
+    if (cur->next)
+        cur->next->prev = cur->prev;
+    else
+        list->tail = cur->prev;
+
+    if (cur->kvmFd)
+        fclose(cur->kvmFd);
+
+    free(cur->name);
+    free(cur);
+}
+
+/// Oslobađa celu listu
 static void free_fd_list(struct fd_list *list) {
     if (!list) return;
     struct fd_node *cur = list->head;
     while (cur) {
         struct fd_node *next = cur->next;
+        if (cur->kvmFd)
+            fclose(cur->kvmFd);
         free(cur->name);
         free(cur);
         cur = next;
     }
     list->head = list->tail = NULL;
 }
+
 
 
 int vm_init(struct vm *v, size_t mem_size)
@@ -425,7 +452,7 @@ int threadWrapper(void* args){
 	int memArg = data->memArg;
 	char* guestImage = data->guestName;
 	int threadId = data->id;
-	char sendData = '0';
+	uint8_t sendData = 0;
 
 	if (vm_init(&v, MEM_SIZE)) {
 		printf("Failed to init the VM\n");
@@ -499,7 +526,7 @@ int threadWrapper(void* args){
 						{
 							memset(inputBuffer, 0, strlen(inputBuffer));
 							bufferLen = data;
-							if(operation == 1)
+							if(operation <3)
 								bufferLen++;   //we need one more character for mode
 						}
 							
@@ -518,15 +545,16 @@ int threadWrapper(void* args){
 									FILE* f;
 									if(is_shared_file(inputBuffer) != 1)
 									{
-										char uniqueName[256]; // dovoljno veliko za threadID + ime fajla
+										char uniqueName[256]; 
     									snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, inputBuffer);
-										f = fopen(uniqueName, mode); // kreira ili prepisuje fajl
+										f = fopen(uniqueName, mode); 
 										printf("lokalni fajl\n");
 
 										if (!f) perror("fopen failed");
 										else{
 											add_fd(&descriptorsList,uniqueName,f,guestFD++,mod,0);
 											printf("uspesno dodat%d\n",guestFD-1);
+											sendData = guestFD - 1;
 											
 										}
 									}
@@ -538,6 +566,7 @@ int threadWrapper(void* args){
 										else{
 										add_fd(&descriptorsList,inputBuffer,f,guestFD++,mod,1);
 										printf("uspesno dodat%d\n",guestFD-1);
+										sendData = guestFD - 1;
 										}
 									}
 									
@@ -548,6 +577,78 @@ int threadWrapper(void* args){
 									bufferIter = 0;
 									inputBuffer[0] = '\0';
 								}
+								if (operation == 2) {
+									int fd = (int) (inputBuffer[bufferIter - 1]);
+									inputBuffer[bufferIter - 1] = '\0';
+
+									struct fd_node *node = find_fd_by_guestFd(&descriptorsList, fd);
+									if (!node) {
+										printf("Greska: ne postoji fd %d u listi!\n", fd);
+										sendData = 1;
+										continue;
+									}
+
+									FILE *f = NULL;
+
+									if (node->mode == 'r') {
+										printf("Korisnik je pokusao da pise, ali je fajl otvoren u read modu!\n");
+										sendData = 1;
+										continue;
+									}
+
+									// Ako je deljeni fajl
+									if (node->shared == 1) {
+										printf("Detektovan deljeni fajl: %s\n", node->name);
+
+										char uniqueName[256];
+										snprintf(uniqueName, sizeof(uniqueName), "%lu_%s", (unsigned long)threadId, node->name);
+
+										f = fopen(uniqueName, "w");
+										if (!f) {
+											perror("fopen failed");
+											sendData = 1;
+											continue;
+										}
+
+										// obrisemo stari deljeni entry
+										delete_fd_by_guestFd(&descriptorsList, fd);
+
+										// dodamo lokalnu kopiju
+										add_fd(&descriptorsList, uniqueName, f, fd, 'w', 0);
+										printf("Uspesno dodata lokalna kopija za fd %d -> %s\n", fd, uniqueName);
+									} 
+									else {
+										f = node->kvmFd;
+									}
+
+									if (!f) {
+										printf("Greska: FILE* je NULL za fd=%d\n", fd);
+										sendData = 1;
+										continue;
+									}
+
+									// Upisujemo podatke u fajl
+									for (int i = 0; i < bufferIter - 1; i++) {
+										fputc(inputBuffer[i], f);
+									}
+									fflush(f);
+
+									// reset stanja
+									memset(inputBuffer, 0, sizeof(inputBuffer));
+									bufferIter = 0;
+									sendData = 0;
+
+									printf("Upis zavrsen za fd=%d ✅\n", fd);
+
+									operation = 0;
+									receiving = 0;
+									bufferLen = 0;
+									receiving = 0;
+									bufferIter = 0;
+									inputBuffer[0] = '\0';
+								}
+
+								
 							}
 						}
 					}
@@ -557,7 +658,13 @@ int threadWrapper(void* args){
 						operation = 1;
 						printf("Host zeli da otvori fajl!\n");
 						
-					} else {
+					}
+					else if (data == 0xFE){ //writing to file
+						receiving = 1;
+						operation = 2;
+						printf("Host zeli da upise u fajl \n");
+					} 
+					else {
 						printf("Nepoznata komanda: 0x%X\n", data);
 					}
 				}
@@ -582,7 +689,7 @@ int threadWrapper(void* args){
 
 int main(int argc, char *argv[])
 {
-	
+	sem_init(&mutex, 0, 1);
 
     if (argc < 7) {
     perror("Invalid usage; Usage: %s --memory N --page N --guest FILE\n");
