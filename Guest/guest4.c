@@ -76,9 +76,12 @@ _start(void) {
     for(int i = 0; i<10; i++)
     {
         c = host_freadc(fd);
-        for(int i = 0; i<10000000; i++){
-            i = i;
-        }
+        if(c == 'c')
+            break;
+    }
+
+    for (;;) {
+        asm volatile("hlt");
     }
         
 

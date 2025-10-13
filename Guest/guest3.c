@@ -67,16 +67,33 @@ static char host_freadc(int fd) {
 
     
 }
+
+static void host_fclose(int fd){
+    outb(FILE_PORT, 0xFC);
+    outb(FILE_PORT, fd);
+}
+
+
 void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
-	int fd = host_fopen("proba.txt", 'a');
-    for(int i = 0; i<10; i++){
-        host_fwrite("b", fd);
-        for(int i = 0; i<10000000; i++){
-            i = i;
-        }
+	int fd2 = host_fopen("deljeni.txt", 'a');
+	
+    host_fwrite("upis u deljeni fajl", fd2);
+
+    int fd3 = host_fopen("privatni.txt", 'a');
+    host_fwrite("abcabcabcabcd", fd3);
+    host_fclose(fd3);
+
+    fd3 = host_fopen("privatni.txt", 'r');
+    char c = '0';
+    while(c != 'd')
+    {
+        c = host_freadc(fd3);
     }
+
+
+    
 
 
 

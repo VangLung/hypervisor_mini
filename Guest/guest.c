@@ -63,18 +63,38 @@ static char host_freadc(int fd) {
             : "Nd"(0x0278)
             : "memory");
     
+    
     return (char) ret;
 
     
 }
+
+static void host_fclose(int fd){
+    outb(FILE_PORT, 0xFC);
+    outb(FILE_PORT, fd);
+}
+
+
 void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
-	int fd2 = host_fopen("proba.txt", 'w');
-    int fd = host_fopen("fajl.txt", 'w');
+	int fd2 = host_fopen("deljeni.txt", 'a');
 	
-    host_fwrite("upis u probu", fd2);
-	host_fwrite("upis u fajl", fd);
+    host_fwrite("upis u deljeni fajl", fd2);
+
+    int fd3 = host_fopen("privatni.txt", 'a');
+    host_fwrite("aaaaaaad", fd3);
+    host_fclose(fd3);
+
+    fd3 = host_fopen("privatni.txt", 'r');
+    char c = '0';
+    while(c != 'd')
+    {
+        c = host_freadc(fd3);
+    }
+
+
+    
 
 
 

@@ -63,6 +63,7 @@ static char host_freadc(int fd) {
             : "Nd"(0x0278)
             : "memory");
     
+    //outb(0xE9, ret + 1);
     return (char) ret;
 
     
@@ -73,18 +74,33 @@ static void host_fclose(int fd){
     outb(FILE_PORT, fd);
 }
 
+
 void __attribute__((noreturn))
 __attribute__((section(".start")))
 _start(void) {
-	int fd = host_fopen("majmun.txt", 'r');
-    int fd2 = host_fopen("proba.txt", 'a');
-    host_fwrite("idemo pernica", fd2);
-    for(int i = 0; i<5; i++)
+	int fd2 = host_fopen("deljeni.txt", 'r');
+	
+    char c = '0';
+    while(c != 'c')
+        c = host_freadc(fd2);
+
+    int fd3 = host_fopen("privatni.txt", 'a');
+    host_fwrite("abcabcabcabcd", fd3);
+    host_fclose(fd3);
+
+    fd3 = host_fopen("privatni.txt", 'r');
+    c  = '0';
+    while(c != 'd')
     {
-        char c = host_freadc(fd);
+        c = host_freadc(fd3);
     }
-        
-    host_fclose(fd);
+
+
+    
+
+
+
+    
     for (;;) {
         asm volatile("hlt");
     }
